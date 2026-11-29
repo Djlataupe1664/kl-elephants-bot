@@ -38,7 +38,7 @@ def home():
 
 def get_cookies():
     if not TRAVIAN_JWT or not TRAVIAN_SESSION_NAME or not TRAVIAN_SESSION_VALUE:
-        raise RuntimeError("Authentification Travian non configuree dans Render.")
+        raise RuntimeError("Travian authentication is not configured in Render.")
 
     return {
         "JWT": TRAVIAN_JWT,
@@ -83,12 +83,12 @@ def scan_area(center_x, center_y, radius):
 
                 if response.status_code == 401:
                     raise RuntimeError(
-                        "Session Travian expiree. Actualise les variables Render."
+                        "Travian session expired. Please update the Render environment variables."
                     )
 
                 if response.status_code == 429:
                     raise RuntimeError(
-                        "Travian limite temporairement les requetes. Reessaie plus tard."
+                        "Travian is temporarily limiting requests. Please try again later."
                     )
 
                 response.raise_for_status()
@@ -139,7 +139,7 @@ class ElephantsBot(commands.Bot):
 
     async def setup_hook(self):
         await self.tree.sync()
-        logging.info("Commande /elephants synchronisee.")
+        logging.info("Slash command /elephants synchronized.")
 
 
 intents = discord.Intents.default()
@@ -148,17 +148,17 @@ bot = ElephantsBot(command_prefix="!", intents=intents)
 
 @bot.event
 async def on_ready():
-    logging.info("KL ELEPHANTS BOT connecte : %s", bot.user)
+    logging.info("KL ELEPHANTS BOT connected: %s", bot.user)
 
 
 @bot.tree.command(
     name="elephants",
-    description="Recherche les oasis contenant des elephants."
+    description="Find elephant oases around your coordinates."
 )
 @app_commands.describe(
-    x="Coordonnee X du centre de recherche",
-    y="Coordonnee Y du centre de recherche",
-    rayon="Rayon de recherche (1 a 50 cases)"
+    x="X coordinate of the search center",
+    y="Y coordinate of the search center",
+    rayon="Search radius (1 to 50 tiles)"
 )
 async def elephants(
     interaction: discord.Interaction,
@@ -175,8 +175,8 @@ async def elephants(
 
         if not results:
             await interaction.followup.send(
-                f"Aucune oasis avec des elephants trouvee "
-                f"dans un rayon de {rayon} cases autour de ({x} | {y})."
+                f"No elephant oases found within {rayon} tiles "
+                f"of ({x} | {y})."
             )
             return
 
@@ -191,7 +191,7 @@ async def elephants(
         description = "\n".join(lines)
 
         if len(results) > 40:
-            description += f"\n\n... et {len(results) - 40} autres oasis."
+            description += f"\n\n... and {len(results) - 40} more oases."
 
         embed = discord.Embed(
             title="🐘 KL ELEPHANTS BOT",
@@ -200,17 +200,17 @@ async def elephants(
         )
 
         embed.add_field(
-            name="Centre de recherche",
+            name="Search center",
             value=f"`({x} | {y})`",
             inline=True
         )
         embed.add_field(
-            name="Rayon",
-            value=f"`{rayon} cases`",
+            name="Radius",
+            value=f"`{rayon} tiles`",
             inline=True
         )
         embed.add_field(
-            name="Oasis trouvees",
+            name="Oases found",
             value=f"`{len(results)}`",
             inline=True
         )
@@ -219,21 +219,20 @@ async def elephants(
         await interaction.followup.send(embed=embed)
 
     except Exception as error:
-        logging.exception("Erreur recherche elephants")
+        logging.exception("Elephant search error")
         await interaction.followup.send(
-            f"❌ Erreur pendant la recherche : {str(error)[:500]}"
+            f"❌ Search error: {str(error)[:500]}"
         )
 
 
 if not DISCORD_TOKEN:
-    raise RuntimeError("Variable DISCORD_TOKEN manquante.")
+    raise RuntimeError("Missing DISCORD_TOKEN environment variable.")
 
 
 def run_discord_bot():
     bot.run(DISCORD_TOKEN)
 
 
-# Le bot Discord tourne dans un thread, Flask reste gere par Gunicorn.
 threading.Thread(
     target=run_discord_bot,
     daemon=True,
