@@ -38,12 +38,43 @@ def home():
 
 def get_cookies():
     if not TRAVIAN_JWT or not TRAVIAN_SESSION_NAME or not TRAVIAN_SESSION_VALUE:
-        raise RuntimeError("Travian authentication is not configured in Render.")
+        raise RuntimeError("Travian authentication is not configured.")
 
     return {
         "JWT": TRAVIAN_JWT,
         TRAVIAN_SESSION_NAME: TRAVIAN_SESSION_VALUE
     }
+
+
+def check_travian_session():
+    session = requests.Session()
+    session.cookies.update(get_cookies())
+
+    headers = {
+        "Content-Type": "application/json; charset=UTF-8",
+        "Origin": "https://ts7.x1.international.travian.com",
+        "Referer": "https://ts7.x1.international.travian.com/map"
+    }
+
+    payload = {
+        "data": {
+            "x": 0,
+            "y": 0,
+            "zoomLevel": 1,
+            "ignorePositions": []
+        }
+    }
+
+    try:
+        response = session.post(
+            TRAVIAN_URL,
+            json=payload,
+            headers=headers,
+            timeout=20
+        )
+        return response.status_code
+    finally:
+        session.close()
 
 
 def scan_area(center_x, center_y, radius):
@@ -83,12 +114,12 @@ def scan_area(center_x, center_y, radius):
 
                 if response.status_code == 401:
                     raise RuntimeError(
-                        "Travian session expired. Please update the Render environment variables."
+                        "Travian session expired. Please use /setjwt."
                     )
 
                 if response.status_code == 429:
                     raise RuntimeError(
-                        "Travian is temporarily limiting requests. Please try again later."
+                        "Travian is temporarily limiting requests. Try again later."
                     )
 
                 response.raise_for_status()
@@ -139,7 +170,7 @@ class ElephantsBot(commands.Bot):
 
     async def setup_hook(self):
         await self.tree.sync()
-        logging.info("Slash command /elephants synchronized.")
+        logging.info("Slash commands synchronized.")
 
 
 intents = discord.Intents.default()
@@ -150,6 +181,126 @@ bot = ElephantsBot(command_prefix="!", intents=intents)
 async def on_ready():
     logging.info("KL ELEPHANTS BOT connected: %s", bot.user)
 
+
+# ==========================================
+# /SESSION
+# ==========================================
+
+@bot.tree.command(
+    name="session",
+    description="Check Travian session status."
+)
+async def session_command(interaction: discord.Interaction):
+
+    await interaction.response.defer(
+        ephemeral=True,
+        thinking=True
+    )
+
+    try:
+        status = await asyncio.to_thread(check_travian_session)
+
+        if status == 200:
+            await interaction.followup.send(
+                "✅ **Travian session is valid!**\n"
+                "Your JWT is working.",
+                ephemeral=True
+            )
+
+        elif status == 401:
+            await interaction.followup.send(
+                "❌ **Travian session expired!**\n"
+                "Please use `/setjwt` to update your JWT.",
+                ephemeral=True
+            )
+
+        elif status == 429:
+            await interaction.followup.send(
+                "⚠️ Travian is temporarily limiting requests. Try again later.",
+                ephemeral=True
+            )
+
+        else:
+            await interaction.followup.send(
+                f"⚠️ Travian returned HTTP {status}. "
+                "Session status could not be confirmed.",
+                ephemeral=True
+            )
+
+    except Exception:
+        logging.exception("Session check failed")
+        await interaction.followup.send(
+            "❌ Unable to check the Travian session. "
+            "Check the Render logs.",
+            ephemeral=True
+        )
+
+
+# ==========================================
+# /SETJWT MODAL
+# ==========================================
+
+class SetJWTModal(discord.ui.Modal, title="Update Travian JWT"):
+
+    jwt_input = discord.ui.TextInput(
+        label="New Travian JWT",
+        placeholder="Paste your new JWT here...",
+        style=discord.TextStyle.paragraph,
+        required=True,
+        max_length=4000
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+
+        if not interaction.guild or not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message(
+                "❌ Only server administrators can update the JWT.",
+                ephemeral=True
+            )
+            return
+
+        new_jwt = self.jwt_input.value.strip()
+
+        if not new_jwt:
+            await interaction.response.send_message(
+                "❌ JWT cannot be empty.",
+                ephemeral=True
+            )
+            return
+
+        global TRAVIAN_JWT
+        TRAVIAN_JWT = new_jwt
+
+        logging.info("Travian JWT updated through Discord.")
+
+        await interaction.response.send_message(
+            "✅ **Travian JWT updated!**\n"
+            "The bot will use the new JWT immediately.\n"
+            "Use `/session` to check the session.",
+            ephemeral=True
+        )
+
+
+@bot.tree.command(
+    name="setjwt",
+    description="Update the Travian JWT."
+)
+@app_commands.default_permissions(administrator=True)
+async def setjwt_command(interaction: discord.Interaction):
+
+    if not interaction.guild or not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message(
+            "❌ Only server administrators can use this command.",
+            ephemeral=True
+        )
+        return
+
+    await interaction.response.send_modal(SetJWTModal())
+
+
+# ==========================================
+# /ELEPHANTS
+# ==========================================
 
 @bot.tree.command(
     name="elephants",
@@ -166,6 +317,7 @@ async def elephants(
     y: int,
     rayon: app_commands.Range[int, 1, 50] = 50
 ):
+
     await interaction.response.defer(thinking=True)
 
     try:
@@ -204,16 +356,19 @@ async def elephants(
             value=f"`({x} | {y})`",
             inline=True
         )
+
         embed.add_field(
             name="Radius",
             value=f"`{rayon} tiles`",
             inline=True
         )
+
         embed.add_field(
             name="Oases found",
             value=f"`{len(results)}`",
             inline=True
         )
+
         embed.set_footer(text="TS7 International")
 
         await interaction.followup.send(embed=embed)
@@ -224,6 +379,10 @@ async def elephants(
             f"❌ Search error: {str(error)[:500]}"
         )
 
+
+# ==========================================
+# START BOT
+# ==========================================
 
 if not DISCORD_TOKEN:
     raise RuntimeError("Missing DISCORD_TOKEN environment variable.")
